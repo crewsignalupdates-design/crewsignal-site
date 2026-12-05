@@ -133,7 +133,7 @@ function srcsetUrls(value) {
 function document(file) {
   if (documentCache.has(file)) return documentCache.get(file);
   const text = fs.readFileSync(files.get(file), "utf8");
-  const result = { text, ids: new Set(), idCounts: new Map(), references: [], base: new URL(routeFor(file), origin) };
+  const result = { text, ids: new Set(), idCounts: new Map(), references: [], base: new URL(routeFor(file), origin), explicitBase: false, canonicalHref: null };
   documentCache.set(file, result);
   let safe = text.replace(/<!--[\s\S]*?-->/g, mask);
   for (const match of safe.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
@@ -155,8 +155,11 @@ function document(file) {
     }
     if (tag === "a" && attrs.name) result.ids.add(attrs.name);
     if (tag === "base" && attrs.href && !hasBase) {
-      try { result.base = new URL(attrs.href, result.base); hasBase = true; }
+      try { result.base = new URL(attrs.href, result.base); hasBase = true; result.explicitBase = true; }
       catch { add("invalid-base-url", { source: file, line, href: attrs.href }); }
+    }
+    if (tag === "link" && (attrs.rel || "").toLowerCase().split(/\s+/).includes("canonical") && attrs.href && !result.canonicalHref) {
+      result.canonicalHref = attrs.href;
     }
     for (const attr of ["href", "src", "xlink:href", "poster", ...(tag === "form" ? ["action"] : [])]) {
       if (attrs[attr] !== undefined) result.references.push({ source: file, line, tag, attr, value: attrs[attr], ...(tag === "base" ? { base: new URL(routeFor(file), origin) } : {}) });
@@ -232,7 +235,7 @@ function resolve(start) {
         chain.push(next.pathname + next.search + next.hash);
         if (!internal(next)) return { status: "external", file: null, url: next, chain, matchedRules };
         const target = diskFile(next.pathname);
-        return { status: target ? "rewrite" : "missing-rewrite-target", file: target, url: next, chain, matchedRules };
+        return { status: target ? "rewrite" : "missing-rewrite-target", file: target, url: next, browserUrl: url, chain, matchedRules };
       }
       if ([404, 410].includes(rule.status)) return { status: "gone-target", file: null, url: next, chain, matchedRules };
       if (![301, 302, 303, 307, 308].includes(rule.status)) return { status: "unsupported-redirect-status", file: null, url: next, chain, matchedRules };
@@ -243,7 +246,7 @@ function resolve(start) {
   return { status: "redirect-loop", file: null, url, chain, matchedRules };
 }
 
-let references = 0, externalReferences = 0, routeProbes = 0, cssFiles = 0;
+let references = 0, externalReferences = 0, routeProbes = 0, cssFiles = 0, readerRouteReferences = 0, readerRouteBases = 0;
 const uniquePaths = new Set();
 function checkResolution(url, context, result = resolve(url)) {
   if (result.status === "external") return result;
@@ -258,15 +261,16 @@ function checkResolution(url, context, result = resolve(url)) {
   }
   return result;
 }
-function checkReference(ref, base) {
+function checkReference(ref, base, readerBase = null) {
   const value = ref.value.trim();
   if (!value || /^(?:mailto|tel|data|javascript|about|blob):/i.test(value)) return;
   let url;
   try { url = new URL(value, base); }
   catch { add("invalid-url", { source: ref.source, line: ref.line, tag: ref.tag, attr: ref.attr, href: value }); return; }
   if (!internal(url)) { externalReferences++; return; }
-  references++; uniquePaths.add(url.pathname);
-  const context = { source: ref.source, line: ref.line, tag: ref.tag, attr: ref.attr, href: value };
+  if (readerBase) readerRouteReferences++; else references++;
+  uniquePaths.add(url.pathname);
+  const context = { source: ref.source, line: ref.line, tag: ref.tag, attr: ref.attr, href: value, ...(readerBase ? { readerBase } : {}) };
   if (value.includes("\\")) add("backslash-in-url", context);
   checkResolution(url, context);
 }
@@ -275,6 +279,33 @@ for (const file of htmlFiles) {
   if (!doc.text.replace(/<!--[\s\S]*?-->/g, "").trim()) add("empty-html", { source: file, line: 1 });
   for (const [id, info] of doc.idCounts) if (info.count > 1) add("duplicate-id", { source: file, line: info.line, id, count: info.count });
   for (const ref of doc.references) checkReference(ref, ref.base || doc.base);
+  // A 200 rewrite changes the served file, not the browser's document URL.
+  // Relative links must also work from the public/canonical URL that serves it.
+  // An explicit HTML <base> already controls resolution in the check above.
+  if (!doc.explicitBase) {
+    const probes = [new URL(routeFor(file), origin), new URL(routeFor(file).toLowerCase(), origin)];
+    if (doc.canonicalHref) {
+      try { probes.push(new URL(doc.canonicalHref, doc.base)); } catch { /* Checked as href above. */ }
+    }
+    const bases = new Map();
+    for (const probe of probes) {
+      if (!internal(probe)) continue;
+      const served = resolve(probe);
+      // Never interpret this file's links as if they belonged to a different
+      // document reached through a redirect or a cross-document canonical.
+      if (served.file !== file) continue;
+      const browserBase = new URL(served.browserUrl || served.url);
+      browserBase.hash = "";
+      if (browserBase.href !== doc.base.href) bases.set(browserBase.href, browserBase);
+    }
+    readerRouteBases += bases.size;
+    for (const base of bases.values()) for (const ref of doc.references) {
+      const value = ref.value.trim();
+      // Absolute and root-relative URLs do not depend on the document path.
+      if (!value || ref.tag === "base" || /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(value)) continue;
+      checkReference(ref, base, base.href);
+    }
+  }
 }
 for (const [file, disk] of files) if (/\.css$/i.test(file)) {
   cssFiles++;
@@ -312,7 +343,7 @@ const errors = findings.filter(x => x.severity === "ERROR").length;
 const review = findings.length - errors;
 const kinds = {};
 for (const finding of findings) kinds[finding.kind] = (kinds[finding.kind] || 0) + 1;
-const report = { root, network: false, htmlFiles: htmlFiles.length, cssFiles, references, uniquePaths: uniquePaths.size, externalReferencesSkipped: externalReferences, routeProbes, errors, review, kinds, findings };
+const report = { root, network: false, htmlFiles: htmlFiles.length, cssFiles, references, uniquePaths: uniquePaths.size, externalReferencesSkipped: externalReferences, routeProbes, readerRouteBases, readerRouteReferences, errors, review, kinds, findings };
 if (json) console.log(JSON.stringify(report, null, 2));
 else {
   console.log(`CrewSignal internal-link preflight: ${htmlFiles.length} HTML files, ${references} internal references, ${uniquePaths.size} unique paths, ${routeProbes} route probes, ${errors} errors, ${review} review findings.`);
@@ -320,6 +351,7 @@ else {
     const target = finding.href || finding.path || finding.id || finding.rule || "";
     console.log(`${finding.severity} ${displayFile(finding.source)}:${finding.line ?? 1} [${finding.kind}] ${target}${finding.fragment ? " #" + finding.fragment : ""}${finding.message ? " — " + finding.message : ""}`);
   }
+  if (readerRouteReferences) console.log(`Reader-facing route checks: ${readerRouteReferences} relative references across ${readerRouteBases} additional document bases.`);
   if (externalReferences) console.log(`External destinations (${externalReferences} references) and PDF fragments require separate checks; no network requests were made.`);
 }
 if (strict && errors) process.exitCode = 1;
