@@ -172,10 +172,12 @@
   <style>
     #historical-comparator-reports .cs-historical-grid-4 {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(8, minmax(0, 1fr));
       gap: 1rem;
     }
     #historical-comparator-reports .cs-historical-card {
+      grid-column: span 2;
+      min-width: 0;
       border: 1px solid #d7d7d7;
       border-radius: 10px;
       padding: 1rem;
@@ -186,20 +188,22 @@
     #historical-comparator-reports .cs-historical-card p {
       margin-bottom: 0;
     }
-    #historical-comparator-reports .cs-historical-spacer {
-      min-height: 1px;
+    @media (min-width: 1121px) {
+      #historical-comparator-reports .cs-historical-card:nth-child(5) {
+        grid-column: 2 / span 2;
+      }
     }
     @media (max-width: 1120px) {
       #historical-comparator-reports .cs-historical-grid-4 {
-        grid-template-columns: repeat(2, minmax(240px, 1fr));
-      }
-      #historical-comparator-reports .cs-historical-spacer {
-        display: none;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
       }
     }
     @media (max-width: 640px) {
       #historical-comparator-reports .cs-historical-grid-4 {
         grid-template-columns: 1fr;
+      }
+      #historical-comparator-reports .cs-historical-card {
+        grid-column: auto;
       }
     }
   </style>
@@ -220,7 +224,7 @@
     </ul>
   </section>
 
-  <div class="cs-historical-grid-4" style="margin-bottom: 1rem;">
+  <div class="cs-historical-grid-4">
     <article class="cs-historical-card">
       <h3>
         <a href="/reports/merger-integration/comparators/america-west-us-airways/">America West / US Airways</a>
@@ -252,31 +256,19 @@
 
     <article class="cs-historical-card">
       <h3>
-        <a href="/reports/merger-integration/comparators/airtran-southwest/">AirTran / Southwest</a>
-      </h3>
-      <p>
-        TWU and CWA-AFA roles in the receiving-contract transition, seniority trade-offs, bridge improvements, and implementation.
-      </p>
-    </article>
-  </div>
-
-  <div class="cs-historical-grid-4">
-    <article class="cs-historical-card">
-      <h3>
-        <a href="/reports/merger-integration/comparators/virgin-america-alaska/">Virgin America / Alaska</a>
-      </h3>
-      <p>
-        TWU and CWA-AFA roles, interim agreements, seniority integration, the 2018 joint contract, and the transition to mixed-crew flying.
-      </p>
-    </article>
-    <div class="cs-historical-spacer" aria-hidden="true"></div>
-
-    <article class="cs-historical-card">
-      <h3>
         <a href="/reports/merger-integration/comparators/united-jetblue-hypothetical/">Hypothetical United / JetBlue</a>
       </h3>
       <p>
         Scenario comparator applying the merger framework to Flight Attendant representation, contract distance, and integration risk.
+      </p>
+    </article>
+
+    <article class="cs-historical-card">
+      <h3>
+        <a href="/reports/merger-integration/comparators/airtran-southwest/">AirTran / Southwest</a>
+      </h3>
+      <p>
+        TWU and CWA-AFA roles in the receiving-contract transition, seniority trade-offs, bridge improvements, and implementation.
       </p>
     </article>
 
@@ -296,6 +288,15 @@
         <a href="/reports/merger-integration/comparators/american-united-hypothetical/seniority-integration-precedents/">
           Flight Attendant Seniority Integration Precedents &rarr;
         </a>
+      </p>
+    </article>
+
+    <article class="cs-historical-card">
+      <h3>
+        <a href="/reports/merger-integration/comparators/virgin-america-alaska/">Virgin America / Alaska</a>
+      </h3>
+      <p>
+        TWU and CWA-AFA roles, interim agreements, seniority integration, the 2018 joint contract, and the transition to mixed-crew flying.
       </p>
     </article>
   </div>
